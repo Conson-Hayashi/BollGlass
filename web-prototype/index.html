@@ -64,10 +64,22 @@
       transition: height 0.05s;
     }
 
+    /* 圆形力度摇杆 */
+    #power-joystick {
+      position: absolute; width: 130px; height: 130px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.4); background: rgba(0,0,0,0.25);
+      display: none; pointer-events: none;
+    }
+    #power-joystick .pj-stick {
+      position: absolute; width: 54px; height: 54px; border-radius: 50%;
+      background: rgba(79,195,247,0.7); border: 2px solid #4fc3f7;
+      left: 50%; top: 50%; transform: translate(-50%,-50%);
+    }
+
     /* 视角按钮 */
     #view-btns {
       position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
-      display: flex; flex-direction: column; gap: 8px;
+      display: grid; grid-template: repeat(3, 40px) / repeat(3, 40px); gap: 4px;
     }
     .view-btn {
       width: 40px; height: 40px; border-radius: 8px; border: none;
@@ -109,8 +121,10 @@
     </div>
 
     <div id="view-btns">
-      <button class="view-btn" id="view-up" title="提高视角">▲</button>
-      <button class="view-btn" id="view-down" title="降低视角">▼</button>
+      <button class="view-btn" id="view-up" style="grid-area:1/2" title="提高视角">▲</button>
+      <button class="view-btn" id="view-left" style="grid-area:2/1" title="向左环绕">◀</button>
+      <button class="view-btn" id="view-down" style="grid-area:3/2" title="降低视角">▼</button>
+      <button class="view-btn" id="view-right" style="grid-area:2/3" title="向右环绕">▶</button>
     </div>
 
     <div id="controls">
@@ -119,6 +133,7 @@
     </div>
 
     <div id="joystick"><div class="stick"></div></div>
+    <div id="power-joystick"><div class="pj-stick"></div></div>
     <div id="power-bar"><div id="power-fill"></div></div>
     <div id="status"></div>
   </div>
