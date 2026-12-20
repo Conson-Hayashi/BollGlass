@@ -205,18 +205,24 @@ let playerMarbles = START_MARBLES; // 玩家 gran 池（可发射资源）
 let robotMarbles = START_MARBLES;
 let turn = 'player';
 let phase = 'aim'; // 'aim' | 'rolling' | 'gameover'
-let poolIds = new Set();      // 奖池 gran（场上仅 these）
-let poolSnapshot = new Set(); // 发射前奖池快照
+let poolSnapshot = new Set(); // 回合开始时奖池（圈内）gran 快照
 let playerWon = 0;
 let robotWon = 0;
+
+// 奖池判定：落入圆圈内即属奖池，**投影压线也算入圈**（容差为 gran 半径）
+const inPool = (m) => m.pos.length() <= CENTER_RADIUS + MARBLE_RADIUS;
+const outOfPool = (m) => m.pos.length() > CENTER_RADIUS + MARBLE_RADIUS;
+
+function poolMarbles() {
+  return Array.from(marbles.entries()).filter(([, m]) => inPool(m));
+}
 
 function initPool() {
   const total = POOL_PER_SIDE * 2;
   for (let i = 0; i < total; i++) {
     const angle = (i / total) * Math.PI * 2;
     const r = CENTER_RADIUS * 0.5;
-    const id = addMarble('prize', Math.cos(angle) * r, Math.sin(angle) * r);
-    poolIds.add(id);
+    addMarble('prize', Math.cos(angle) * r, Math.sin(angle) * r);
   }
 }
 initPool();
@@ -226,10 +232,10 @@ function anyMoving() {
   return false;
 }
 
-// 每轮开始清场：移除所有非奖池 gran，只保留奖池
+// 每轮开始清场：只收回**圆圈外**的 gran，圈内（含压线）gran 留在奖池
 function clearField() {
-  for (const id of Array.from(marbles.keys())) {
-    if (!poolIds.has(id)) removeMarble(id);
+  for (const [id, m] of Array.from(marbles.entries())) {
+    if (outOfPool(m)) removeMarble(id);
   }
 }
 
@@ -283,6 +289,7 @@ function stepPhysics(dt) {
 // ========== 回合流程 ==========
 function startTurn() {
   clearField();
+  poolSnapshot = new Set(poolMarbles().map(([id]) => id)); // 回合开始奖池快照
   phase = 'aim';
   resetAimPosition();
   updateHUD();
@@ -290,13 +297,12 @@ function startTurn() {
 }
 
 function resolveTurn() {
-  // 出圈的奖池 gran 归击打方：收入 gran 池，移出场上
+  // 原奖池 gran 完全出圈 → 归击打方（收入 gran 池，移出场上）
+  // 压线未出圈的 gran 留在奖池，不清场
   for (const id of poolSnapshot) {
-    if (!poolIds.has(id)) continue;
     const m = marbles.get(id);
     if (!m) continue;
-    if (m.pos.length() > CENTER_RADIUS) {
-      poolIds.delete(id);
+    if (outOfPool(m)) {
       if (turn === 'player') { playerMarbles++; playerWon++; }
       else { robotMarbles++; robotWon++; }
       removeMarble(id);
@@ -309,13 +315,14 @@ function resolveTurn() {
 }
 
 function checkGameOver() {
-  if (poolIds.size > 0 && playerMarbles > 0 && robotMarbles > 0) return false;
+  const poolCount = poolMarbles().length;
+  if (poolCount > 0 && playerMarbles > 0 && robotMarbles > 0) return false;
   phase = 'gameover';
   let result;
   if (playerMarbles > robotMarbles) result = '玩家获胜！';
   else if (robotMarbles > playerMarbles) result = '机器人获胜！';
   else result = '平局！';
-  showStatus(`${result}\n奖池剩余 ${poolIds.size} 颗\n玩家 ${playerMarbles} 颗 · 机器人 ${robotMarbles} 颗`);
+  showStatus(`${result}\n奖池剩余 ${poolCount}颗\n玩家 ${playerMarbles} 颗 · 机器人 ${robotMarbles} 颗`);
   updateHUD();
   return true;
 }
@@ -432,7 +439,6 @@ function shootCurrent(owner, from, dir, speed) {
   m.vel.copy(dir.clone().normalize().multiplyScalar(speed));
   m.isStatic = false;
   phase = 'rolling';
-  poolSnapshot = new Set(poolIds);
   updateHUD();
 }
 
@@ -521,7 +527,7 @@ function scheduleRobotShot() {
 function robotShoot() {
   if (phase !== 'aim' || turn !== 'robot') return;
   if (robotMarbles <= 0) { turn = 'player'; startTurn(); return; }
-  const targets = Array.from(poolIds).map((id) => marbles.get(id)).filter(Boolean);
+  const targets = poolMarbles().map(([, m]) => m);
   let dir;
   if (targets.length > 0) {
     const target = targets[Math.floor(Math.random() * targets.length)];
@@ -556,7 +562,7 @@ window.addEventListener('resize', () => {
 
 // 调试接口
 window.__debug = () => ({
-  phase, turn, playerMarbles, robotMarbles, poolSize: poolIds.size,
+  phase, turn, playerMarbles, robotMarbles, poolSize: poolMarbles().length,
   aimPos: [+aimPos.x.toFixed(2), +aimPos.y.toFixed(2)],
   marbles: Array.from(marbles.entries()).map(([id, m]) => ({
     id, owner: m.owner, style: m.style, static: m.isStatic,
