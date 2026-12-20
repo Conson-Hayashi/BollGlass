@@ -2,33 +2,30 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // ========== 配置 ==========
-const FIELD_RADIUS = 10;      // 场地半径
-const CENTER_RADIUS = 3;      // 中心奖池区半径
-const MARBLE_RADIUS = 0.5;    // 弹珠半径
-const FRICTION = 1.5;         // 摩擦系数
-const REST_THRESHOLD = 0.1;   // 静止速度阈值
-const MAX_SHOT_SPEED = 15;    // 最大发射速度
-
-const START_INVENTORY = 10;   // 每方初始弹珠数
-const POOL_PER_SIDE = 2;      // 每方贡献到奖池的弹珠数
+const FIELD_RADIUS = 10;
+const CENTER_RADIUS = 3;
+const MARBLE_RADIUS = 0.5;
+const FRICTION = 1.5;
+const REST_THRESHOLD = 0.1;
+const MAX_SHOT_SPEED = 18;    // 最大发射速度（满力射程约 12）
+const START_MARBLES = 10;     // 每方初始 gran 数
+const POOL_PER_SIDE = 2;      // 每方贡献到奖池的 gran 数
 
 const COLORS = {
-  background: 0xd4b98a,   // 黄土地背景
-  field: 0xb08d57,        // 黄土桌面
-  rim: 0x8b6f3e,          // 场地边缘（深土色）
-  centerRing: 0xffca28,   // 中心圆圈（金色发光）
-  centerFill: 0x9c7a4a,   // 中心奖池区填充
-  aimLine: 0x5d4037,      // 瞄准虚线（深 brown）
+  background: 0xd4b98a,
+  field: 0xb08d57,
+  rim: 0x8b6f3e,
+  centerRing: 0xffca28,
+  centerFill: 0x9c7a4a,
+  aimLine: 0x5d4037,
 };
 
-// 阵营色板（参考真实玻璃弹珠色彩）
 const OWNER_COLORS = {
-  player: [0x4fc3f7, 0x81d4fa, 0xffffff], // 玩家：蓝白
-  robot: [0xef5350, 0xff8a65, 0xffd54f],  // 机器人：红橙金
-  prize: [0xffd54f, 0x69f0ae, 0xffffff],  // 奖池：金绿白（经典猫眼）
+  player: [0x4fc3f7, 0x81d4fa, 0xffffff],
+  robot: [0xef5350, 0xff8a65, 0xffd54f],
+  prize: [0xffd54f, 0x69f0ae, 0xffffff],
 };
 
-// 弹珠款式（依据 Wikipedia「Marble (toy)」类型）
 const MARBLE_STYLES = ['catseye', 'swirl', 'opaque', 'pearl'];
 
 // ========== Three.js 基础 ==========
@@ -53,7 +50,6 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 app.appendChild(renderer.domElement);
 
-// 环境贴图：玻璃材质(transmission)必须依赖 environment 才能正确折射
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
 
@@ -67,34 +63,33 @@ scene.add(dirLight);
 
 // ========== 场地 ==========
 const fieldGeo = new THREE.CylinderGeometry(FIELD_RADIUS, FIELD_RADIUS, 0.5, 64);
-const fieldMat = new THREE.MeshStandardMaterial({ color: COLORS.field, roughness: 0.8 });
-const field = new THREE.Mesh(fieldGeo, fieldMat);
+const field = new THREE.Mesh(fieldGeo, new THREE.MeshStandardMaterial({ color: COLORS.field, roughness: 0.8 }));
 field.position.y = -0.25;
 field.receiveShadow = true;
 scene.add(field);
 
-const rimGeo = new THREE.TorusGeometry(FIELD_RADIUS, 0.08, 16, 64);
-const rimMat = new THREE.MeshBasicMaterial({ color: COLORS.rim });
-const rim = new THREE.Mesh(rimGeo, rimMat);
+const rim = new THREE.Mesh(
+  new THREE.TorusGeometry(FIELD_RADIUS, 0.08, 16, 64),
+  new THREE.MeshBasicMaterial({ color: COLORS.rim }),
+);
 rim.rotation.x = Math.PI / 2;
 rim.position.y = 0.02;
 scene.add(rim);
 
-const centerGeo = new THREE.CylinderGeometry(CENTER_RADIUS, CENTER_RADIUS, 0.05, 48);
-const centerMat = new THREE.MeshStandardMaterial({
-  color: COLORS.centerFill,
-  emissive: COLORS.centerRing,
-  emissiveIntensity: 0.3,
-  roughness: 0.4,
-});
-const centerZone = new THREE.Mesh(centerGeo, centerMat);
+const centerZone = new THREE.Mesh(
+  new THREE.CylinderGeometry(CENTER_RADIUS, CENTER_RADIUS, 0.05, 48),
+  new THREE.MeshStandardMaterial({
+    color: COLORS.centerFill, emissive: COLORS.centerRing, emissiveIntensity: 0.3, roughness: 0.4,
+  }),
+);
 centerZone.position.y = 0.03;
 centerZone.receiveShadow = true;
 scene.add(centerZone);
 
-const centerRingGeo = new THREE.TorusGeometry(CENTER_RADIUS, 0.06, 16, 48);
-const centerRingMat = new THREE.MeshBasicMaterial({ color: COLORS.centerRing });
-const centerRing = new THREE.Mesh(centerRingGeo, centerRingMat);
+const centerRing = new THREE.Mesh(
+  new THREE.TorusGeometry(CENTER_RADIUS, 0.06, 16, 48),
+  new THREE.MeshBasicMaterial({ color: COLORS.centerRing }),
+);
 centerRing.rotation.x = Math.PI / 2;
 centerRing.position.y = 0.06;
 scene.add(centerRing);
@@ -103,12 +98,11 @@ scene.add(centerRing);
 const marbleGeo = new THREE.SphereGeometry(MARBLE_RADIUS, 32, 32);
 const vaneGeo = new THREE.TorusGeometry(MARBLE_RADIUS * 0.5, MARBLE_RADIUS * 0.14, 10, 28);
 
-const marbles = new Map();        // id -> { owner, style, pos, vel, isStatic }
-const marbleGroups = new Map();   // id -> THREE.Group
-const marbleColorTargets = new Map(); // id -> [{ mat, index }] 跟随阵营变色的材质
+const marbles = new Map();            // id -> { owner, style, pos, vel, isStatic }
+const marbleGroups = new Map();       // id -> THREE.Group
+const marbleColorTargets = new Map(); // id -> [{ mat, index }]
 let marbleSeq = 0;
 
-// 内部螺旋曲线（swirl 款式）
 class SpiralCurve extends THREE.Curve {
   getPoint(t, target = new THREE.Vector3()) {
     const angle = t * Math.PI * 4;
@@ -128,7 +122,6 @@ function createMarbleGroup(owner, style) {
   const colorTargets = [];
 
   if (style === 'opaque' || style === 'pearl') {
-    // 不透明款式：单色亮面（pearl 带彩虹珍珠光泽 iridescence）
     const mat = new THREE.MeshPhysicalMaterial({
       color: palette[0],
       roughness: style === 'pearl' ? 0.15 : 0.25,
@@ -143,23 +136,16 @@ function createMarbleGroup(owner, style) {
     group.add(sphere);
     colorTargets.push({ mat, index: 0 });
   } else {
-    // 透明玻璃外壳（catseye / swirl 共用）
     const shellMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      metalness: 0,
-      roughness: 0.05,
-      transmission: 1.0,
-      thickness: 0.5,
-      ior: 1.5,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.1,
+      color: 0xffffff, metalness: 0, roughness: 0.05,
+      transmission: 1.0, thickness: 0.5, ior: 1.5,
+      clearcoat: 1.0, clearcoatRoughness: 0.1,
     });
     const shell = new THREE.Mesh(marbleGeo, shellMat);
     shell.castShadow = true;
     group.add(shell);
 
     if (style === 'catseye') {
-      // 猫眼：内部 3 个交错彩色扭曲环
       for (let i = 0; i < 3; i++) {
         const mat = new THREE.MeshStandardMaterial({ color: palette[i], roughness: 0.25, metalness: 0.1 });
         const vane = new THREE.Mesh(vaneGeo, mat);
@@ -168,7 +154,6 @@ function createMarbleGroup(owner, style) {
         colorTargets.push({ mat, index: i });
       }
     } else if (style === 'swirl') {
-      // 漩涡：内部 2 条彩色螺旋管
       for (let i = 0; i < 2; i++) {
         const mat = new THREE.MeshStandardMaterial({ color: palette[i], roughness: 0.25 });
         const tube = new THREE.Mesh(spiralGeo, mat);
@@ -178,7 +163,6 @@ function createMarbleGroup(owner, style) {
       }
     }
   }
-
   return { group, colorTargets };
 }
 
@@ -186,9 +170,7 @@ function setMarbleOwnerVisual(id, owner) {
   const targets = marbleColorTargets.get(id);
   if (!targets) return;
   const palette = OWNER_COLORS[owner];
-  for (const { mat, index } of targets) {
-    mat.color.setHex(palette[index % palette.length]);
-  }
+  for (const { mat, index } of targets) mat.color.setHex(palette[index % palette.length]);
 }
 
 function addMarble(owner, x, z, style = randomStyle()) {
@@ -199,8 +181,7 @@ function addMarble(owner, x, z, style = randomStyle()) {
   marbleGroups.set(id, group);
   marbleColorTargets.set(id, colorTargets);
   marbles.set(id, {
-    owner,
-    style,
+    owner, style,
     pos: new THREE.Vector2(x, z),
     vel: new THREE.Vector2(0, 0),
     isStatic: true,
@@ -219,17 +200,16 @@ function removeMarble(id) {
   marbles.delete(id);
 }
 
-// ========== 游戏状态（回合制 + 库存） ==========
-let playerInventory = START_INVENTORY;
-let robotInventory = START_INVENTORY;
-let turn = 'player';          // 当前回合方
-let phase = 'aim';            // 'aim' | 'rolling' | 'gameover'
-let poolIds = new Set();      // 奖池弹珠 id（初始中心 4 颗）
-let poolSnapshot = new Set(); // 回合开始时奖池快照
-let playerWonPool = 0;        // 玩家获得的奖池弹珠数
-let robotWonPool = 0;         // 机器人获得的奖池弹珠数
+// ========== 游戏状态 ==========
+let playerMarbles = START_MARBLES; // 玩家 gran 池（可发射资源）
+let robotMarbles = START_MARBLES;
+let turn = 'player';
+let phase = 'aim'; // 'aim' | 'rolling' | 'gameover'
+let poolIds = new Set();      // 奖池 gran（场上仅 these）
+let poolSnapshot = new Set(); // 发射前奖池快照
+let playerWon = 0;
+let robotWon = 0;
 
-// 初始化奖池：玩家贡献 2 颗 + 机器人贡献 2 颗（均为中立奖池弹珠）
 function initPool() {
   const total = POOL_PER_SIDE * 2;
   for (let i = 0; i < total; i++) {
@@ -241,25 +221,25 @@ function initPool() {
 }
 initPool();
 
-function countFieldMarbles(owner) {
-  let n = 0;
-  for (const m of marbles.values()) if (m.owner === owner) n++;
-  return n;
-}
-
 function anyMoving() {
   for (const m of marbles.values()) if (!m.isStatic) return true;
   return false;
+}
+
+// 每轮开始清场：移除所有非奖池 gran，只保留奖池
+function clearField() {
+  for (const id of Array.from(marbles.keys())) {
+    if (!poolIds.has(id)) removeMarble(id);
+  }
 }
 
 // ========== 物理 ==========
 function stepPhysics(dt) {
   const list = Array.from(marbles.entries());
 
-  for (const [id, m] of list) {
+  for (const [, m] of list) {
     if (m.isStatic) continue;
-    const speed = m.vel.length();
-    if (speed < REST_THRESHOLD) {
+    if (m.vel.length() < REST_THRESHOLD) {
       m.vel.set(0, 0);
       m.isStatic = true;
       continue;
@@ -267,7 +247,6 @@ function stepPhysics(dt) {
     m.vel.multiplyScalar(Math.max(0, 1 - FRICTION * dt));
     m.pos.addScaledVector(m.vel, dt);
 
-    // 圆形场地边界反弹（Vector2 无 reflect，手动计算 v' = v - 2(v·n)n）
     const dist = m.pos.length();
     const maxDist = FIELD_RADIUS - MARBLE_RADIUS;
     if (dist > maxDist) {
@@ -278,7 +257,6 @@ function stepPhysics(dt) {
     }
   }
 
-  // 两两弹性碰撞（等质量交换法向速度）
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {
       const [, a] = list[i];
@@ -287,7 +265,6 @@ function stepPhysics(dt) {
       const dist = delta.length();
       const minDist = MARBLE_RADIUS * 2;
       if (dist >= minDist || dist < 1e-6) continue;
-
       const normal = delta.normalize();
       const overlap = minDist - dist;
       a.pos.addScaledVector(normal, -overlap / 2);
@@ -303,47 +280,42 @@ function stepPhysics(dt) {
   }
 }
 
-// ========== 回合判定 ==========
-function resolveTurn() {
-  // 判定本回合被打出圈的奖池弹珠：归当前回合方
-  for (const id of poolSnapshot) {
-    const m = marbles.get(id);
-    if (!m) continue;
-    if (m.pos.length() > CENTER_RADIUS && poolIds.has(id)) {
-      poolIds.delete(id);
-      m.owner = turn;
-      setMarbleOwnerVisual(id, turn);
-      if (turn === 'player') playerWonPool++;
-      else robotWonPool++;
-    }
-  }
-
-  if (checkGameOver()) return;
-
-  // 切换回合（库存为 0 的一方自动跳过）
-  turn = turn === 'player' ? 'robot' : 'player';
-  if (turn === 'player' && playerInventory === 0 && robotInventory > 0) turn = 'robot';
-  if (turn === 'robot' && robotInventory === 0 && playerInventory > 0) turn = 'player';
+// ========== 回合流程 ==========
+function startTurn() {
+  clearField();
   phase = 'aim';
+  resetAimPosition();
   updateHUD();
   if (turn === 'robot') scheduleRobotShot();
 }
 
+function resolveTurn() {
+  // 出圈的奖池 gran 归击打方：收入 gran 池，移出场上
+  for (const id of poolSnapshot) {
+    if (!poolIds.has(id)) continue;
+    const m = marbles.get(id);
+    if (!m) continue;
+    if (m.pos.length() > CENTER_RADIUS) {
+      poolIds.delete(id);
+      if (turn === 'player') { playerMarbles++; playerWon++; }
+      else { robotMarbles++; robotWon++; }
+      removeMarble(id);
+    }
+  }
+
+  if (checkGameOver()) return;
+  turn = turn === 'player' ? 'robot' : 'player';
+  startTurn();
+}
+
 function checkGameOver() {
-  const playerTotal = playerInventory + countFieldMarbles('player');
-  const robotTotal = robotInventory + countFieldMarbles('robot');
-  const poolEmpty = poolIds.size === 0;
-  const noMarblesLeft = playerTotal === 0 || robotTotal === 0;
-  const bothEmpty = playerInventory === 0 && robotInventory === 0;
-
-  if (!poolEmpty && !noMarblesLeft && !bothEmpty) return false;
-
+  if (poolIds.size > 0 && playerMarbles > 0 && robotMarbles > 0) return false;
   phase = 'gameover';
   let result;
-  if (playerTotal > robotTotal) result = '玩家获胜！';
-  else if (robotTotal > playerTotal) result = '机器人获胜！';
+  if (playerMarbles > robotMarbles) result = '玩家获胜！';
+  else if (robotMarbles > playerMarbles) result = '机器人获胜！';
   else result = '平局！';
-  showStatus(`${result}\n奖池已空 / 弹珠耗尽\n玩家 ${playerTotal} 颗 · 机器人 ${robotTotal} 颗`);
+  showStatus(`${result}\n奖池剩余 ${poolIds.size} 颗\n玩家 ${playerMarbles} 颗 · 机器人 ${robotMarbles} 颗`);
   updateHUD();
   return true;
 }
@@ -356,17 +328,14 @@ function showStatus(text) {
 }
 
 function updateHUD() {
-  document.getElementById('player-info').textContent =
-    `库存 ${playerInventory} · 场上 ${countFieldMarbles('player')} · 获得 ${playerWonPool}`;
-  document.getElementById('robot-info').textContent =
-    `库存 ${robotInventory} · 场上 ${countFieldMarbles('robot')} · 获得 ${robotWonPool}`;
+  document.getElementById('player-info').textContent = `gran ${playerMarbles} · 获得 ${playerWon}`;
+  document.getElementById('robot-info').textContent = `gran ${robotMarbles} · 获得 ${robotWon}`;
   const turnText = document.getElementById('turn-text');
   if (phase === 'gameover') turnText.textContent = '游戏结束';
   else turnText.textContent = turn === 'player' ? '玩家回合' : '机器人回合';
 }
 updateHUD();
 
-// 同步 group 位置
 function syncMeshes() {
   for (const [id, m] of marbles) {
     const group = marbleGroups.get(id);
@@ -374,143 +343,164 @@ function syncMeshes() {
   }
 }
 
-// ========== 控制器 ==========
-const control = {
-  aimAngle: -Math.PI / 2,
-  power: 0,
-  joystickActive: false,
-  joystickCenter: { x: 0, y: 0 },
-  powerActive: false,
-  powerStartY: 0,
-};
+// ========== 瞄准与 Preview gran ==========
+// 屏幕坐标 → 场地坐标（射线投影到 y=0 平面）
+const raycaster = new THREE.Raycaster();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function screenToField(clientX, clientY) {
+  const ndc = new THREE.Vector2(
+    (clientX / window.innerWidth) * 2 - 1,
+    -(clientY / window.innerHeight) * 2 + 1,
+  );
+  raycaster.setFromCamera(ndc, camera);
+  const point = new THREE.Vector3();
+  raycaster.ray.intersectPlane(groundPlane, point);
+  return new THREE.Vector2(point.x, point.z);
+}
 
-const SHOOT_POS = new THREE.Vector2(0, FIELD_RADIUS - 1.5);
-const ROBOT_SHOOT_POS = new THREE.Vector2(0, -FIELD_RADIUS + 1.5);
+const DEFAULT_AIM_POS = new THREE.Vector2(0, FIELD_RADIUS - 2);
+let aimPos = DEFAULT_AIM_POS.clone();  // gran 放置位置（场地坐标）
+let aimDir = new THREE.Vector2(0, -1); // 瞄准方向
+let aimPower = 0;                      // 力度 0~1
 
-// 辅助瞄准线（虚线）
+let previewGroup = null;
+function ensurePreview() {
+  if (!previewGroup) {
+    const { group } = createMarbleGroup('player', 'catseye');
+    previewGroup = group;
+    scene.add(previewGroup);
+  }
+  return previewGroup;
+}
+
+function canPlayerAct() {
+  return phase === 'aim' && turn === 'player' && playerMarbles > 0;
+}
+
+function resetAimPosition() {
+  aimPos.copy(DEFAULT_AIM_POS);
+  aimDir.set(0, -1);
+  aimPower = 0;
+}
+
+// 限制放置位置：场地内，且不能进入奖池区
+function clampAimPosition(p) {
+  const dist = p.length();
+  const maxR = FIELD_RADIUS - MARBLE_RADIUS;
+  const minR = CENTER_RADIUS + MARBLE_RADIUS + 0.2;
+  const r = Math.min(Math.max(dist, minR), maxR);
+  if (dist < 1e-6) return new THREE.Vector2(0, minR);
+  return p.clone().normalize().multiplyScalar(r);
+}
+
+//Auxiliary line 从 preview gran 中心出发
 const aimLineGeo = new THREE.BufferGeometry().setFromPoints([
   new THREE.Vector3(0, 0.1, 0),
   new THREE.Vector3(0, 0.1, 1),
 ]);
 const aimLineMat = new THREE.LineDashedMaterial({
-  color: COLORS.aimLine,
-  dashSize: 0.4,
-  gapSize: 0.25,
-  linewidth: 2,
+  color: COLORS.aimLine, dashSize: 0.4, gapSize: 0.25, linewidth: 2,
 });
 const aimLine = new THREE.Line(aimLineGeo, aimLineMat);
 scene.add(aimLine);
 
-function updateAimLine() {
-  const canAim = phase === 'aim' && turn === 'player' && playerInventory > 0;
-  const active = canAim && (control.joystickActive || control.powerActive);
-  if (!active) { aimLine.visible = false; return; }
-  const dir = new THREE.Vector2(Math.cos(control.aimAngle), Math.sin(control.aimAngle));
-  const length = 3 + control.power * 5;
-  const start = new THREE.Vector3(SHOOT_POS.x, 0.1, SHOOT_POS.y);
-  const end = new THREE.Vector3(
-    SHOOT_POS.x + dir.x * length, 0.1, SHOOT_POS.y + dir.y * length,
-  );
-  aimLine.geometry.setFromPoints([start, end]);
-  aimLine.computeLineDistances();
-  aimLine.visible = true;
+function updateAimVisuals() {
+  const visible = canPlayerAct();
+  const preview = ensurePreview();
+  preview.visible = visible;
+  if (visible) preview.position.set(aimPos.x, MARBLE_RADIUS, aimPos.y);
+
+  const showLine = visible && aimPower > 0.02;
+  aimLine.visible = showLine;
+  if (showLine) {
+    const length = 2 + aimPower * 6;
+    const start = new THREE.Vector3(aimPos.x, 0.1, aimPos.y);
+    const end = new THREE.Vector3(
+      aimPos.x + aimDir.x * length, 0.1, aimPos.y + aimDir.y * length,
+    );
+    aimLine.geometry.setFromPoints([start, end]);
+    aimLine.computeLineDistances();
+  }
 }
 
-function canPlayerShoot() {
-  return phase === 'aim' && turn === 'player' && playerInventory > 0;
-}
-
-function shoot(owner, from, dir, speed) {
+// ========== 发射 ==========
+function shootCurrent(owner, from, dir, speed) {
+  if (owner === 'player') playerMarbles--;
+  else robotMarbles--;
   const id = addMarble(owner, from.x, from.y);
   const m = marbles.get(id);
   m.vel.copy(dir.clone().normalize().multiplyScalar(speed));
   m.isStatic = false;
-  if (owner === 'player') playerInventory--;
-  else robotInventory--;
   phase = 'rolling';
-  poolSnapshot = new Set(poolIds); // 发射前快照奖池
+  poolSnapshot = new Set(poolIds);
   updateHUD();
 }
 
 function playerShoot() {
-  if (!canPlayerShoot() || control.power < 0.05) return;
-  const dir = new THREE.Vector2(Math.cos(control.aimAngle), Math.sin(control.aimAngle));
-  shoot('player', SHOOT_POS, dir, control.power * MAX_SHOT_SPEED);
-  control.power = 0;
-  document.getElementById('power-fill').style.height = '0%';
+  if (!canPlayerAct() || aimPower < 0.05) return;
+  shootCurrent('player', aimPos, aimDir, aimPower * MAX_SHOT_SPEED);
+  aimPower = 0;
 }
 
-// --- 左侧摇杆：瞄准方向 ---
+// ========== 控制器 ==========
+// 左侧拖动：移动 gran 放置位置
 const zoneLeft = document.getElementById('zone-left');
-const joystick = document.getElementById('joystick');
-const stick = joystick.querySelector('.stick');
+let leftActive = false;
 
 zoneLeft.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  if (!canPlayerShoot()) return;
-  control.joystickActive = true;
-  control.joystickCenter = { x: e.clientX, y: e.clientY };
-  joystick.style.display = 'block';
-  joystick.style.left = `${e.clientX - 60}px`;
-  joystick.style.top = `${e.clientY - 60}px`;
-  stick.style.transform = 'translate(-50%,-50%)';
+  if (!canPlayerAct()) return;
+  leftActive = true;
+  aimPos.copy(clampAimPosition(screenToField(e.clientX, e.clientY)));
 });
-
 zoneLeft.addEventListener('pointermove', (e) => {
   e.preventDefault();
-  if (!control.joystickActive) return;
-  const dx = e.clientX - control.joystickCenter.x;
-  const dy = e.clientY - control.joystickCenter.y;
-  const dist = Math.hypot(dx, dy);
-  const clamped = Math.min(dist, 50);
-  const angle = Math.atan2(dy, dx);
-  control.aimAngle = angle;
-  stick.style.transform =
-    `translate(calc(-50% + ${Math.cos(angle) * clamped}px), calc(-50% + ${Math.sin(angle) * clamped}px))`;
+  if (!leftActive) return;
+  aimPos.copy(clampAimPosition(screenToField(e.clientX, e.clientY)));
 });
+function endLeft() { leftActive = false; }
+zoneLeft.addEventListener('pointerup', endLeft);
+zoneLeft.addEventListener('pointercancel', endLeft);
+zoneLeft.addEventListener('pointerleave', endLeft);
 
-function endJoystick() {
-  control.joystickActive = false;
-  joystick.style.display = 'none';
-}
-zoneLeft.addEventListener('pointerup', endJoystick);
-zoneLeft.addEventListener('pointercancel', endJoystick);
-zoneLeft.addEventListener('pointerleave', endJoystick);
-
-// --- 右侧滑动：蓄力 ---
+// 右侧滑动：滑动向量定方向，滑动距离定力度
 const zoneRight = document.getElementById('zone-right');
 const powerBar = document.getElementById('power-bar');
 const powerFill = document.getElementById('power-fill');
+let rightActive = false;
+let rightStart = { x: 0, y: 0 };
 
 zoneRight.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  if (!canPlayerShoot()) return;
-  control.powerActive = true;
-  control.powerStartY = e.clientY;
+  if (!canPlayerAct()) return;
+  rightActive = true;
+  rightStart = { x: e.clientX, y: e.clientY };
   powerBar.style.display = 'block';
 });
-
 zoneRight.addEventListener('pointermove', (e) => {
   e.preventDefault();
-  if (!control.powerActive) return;
-  const dy = control.powerStartY - e.clientY;
-  control.power = Math.max(0, Math.min(1, dy / 200));
-  powerFill.style.height = `${control.power * 100}%`;
+  if (!rightActive) return;
+  const dx = e.clientX - rightStart.x;
+  const dy = e.clientY - rightStart.y;
+  const dist = Math.hypot(dx, dy);
+  aimPower = Math.max(0, Math.min(1, dist / 200));
+  powerFill.style.height = `${aimPower * 100}%`;
+  if (dist > 10) aimDir.set(dx, dy).normalize();
 });
-
-function endPower() {
-  if (!control.powerActive) return;
-  control.powerActive = false;
+function endRight() {
+  if (!rightActive) return;
+  rightActive = false;
   powerBar.style.display = 'none';
   playerShoot();
 }
-zoneRight.addEventListener('pointerup', endPower);
+zoneRight.addEventListener('pointerup', endRight);
 zoneRight.addEventListener('pointercancel', () => {
-  control.powerActive = false;
+  rightActive = false;
   powerBar.style.display = 'none';
+  aimPower = 0;
 });
 
-// --- 视角按钮 ---
+// 视角按钮
 document.getElementById('view-up').addEventListener('click', () => {
   cameraAngle = Math.min(Math.PI / 2.2, cameraAngle + 0.1);
   updateCamera();
@@ -521,6 +511,7 @@ document.getElementById('view-down').addEventListener('click', () => {
 });
 
 // ========== 机器人 AI ==========
+const ROBOT_SHOOT_POS = new THREE.Vector2(0, -FIELD_RADIUS + 2);
 let robotTimer = null;
 function scheduleRobotShot() {
   if (robotTimer) clearTimeout(robotTimer);
@@ -528,15 +519,8 @@ function scheduleRobotShot() {
 }
 
 function robotShoot() {
-  if (phase !== 'aim' || turn !== 'robot' || robotInventory <= 0) {
-    // 库存为 0 跳过回合
-    if (phase === 'aim' && turn === 'robot') {
-      turn = 'player';
-      updateHUD();
-    }
-    return;
-  }
-  // 瞄准随机奖池弹珠
+  if (phase !== 'aim' || turn !== 'robot') return;
+  if (robotMarbles <= 0) { turn = 'player'; startTurn(); return; }
   const targets = Array.from(poolIds).map((id) => marbles.get(id)).filter(Boolean);
   let dir;
   if (targets.length > 0) {
@@ -545,9 +529,8 @@ function robotShoot() {
   } else {
     dir = new THREE.Vector2(0, 1);
   }
-  // 随机误差
   dir.rotateAround(new THREE.Vector2(0, 0), (Math.random() - 0.5) * 0.25);
-  shoot('robot', ROBOT_SHOOT_POS, dir, 8 + Math.random() * 5);
+  shootCurrent('robot', ROBOT_SHOOT_POS, dir, 10 + Math.random() * 6);
 }
 
 // ========== 主循环 ==========
@@ -555,34 +538,30 @@ let lastTime = performance.now();
 function animate() {
   requestAnimationFrame(animate);
   const now = performance.now();
-  const dt = Math.min((now - lastTime) / 1000, 0.05); // 实际帧时间，clamp 防止大跳
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
   stepPhysics(dt);
-  if (phase === 'rolling' && !anyMoving()) {
-    resolveTurn();
-  }
+  if (phase === 'rolling' && !anyMoving()) resolveTurn();
   syncMeshes();
-  updateAimLine();
+  updateAimVisuals();
   renderer.render(scene, camera);
 }
 animate();
 
-// ========== 自适应 ==========
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-console.log('BollGlass Web 原型已启动（回合制 · 多款弹珠）');
-
-// 调试接口（开发用）
+// 调试接口
 window.__debug = () => ({
-  phase, turn, playerInventory, robotInventory,
-  poolSize: poolIds.size,
+  phase, turn, playerMarbles, robotMarbles, poolSize: poolIds.size,
+  aimPos: [+aimPos.x.toFixed(2), +aimPos.y.toFixed(2)],
   marbles: Array.from(marbles.entries()).map(([id, m]) => ({
     id, owner: m.owner, style: m.style, static: m.isStatic,
-    speed: +m.vel.length().toFixed(3),
     pos: [+m.pos.x.toFixed(2), +m.pos.y.toFixed(2)],
   })),
 });
+
+console.log('BollGlass 已启动（清场回合制 · 可放置 gran · 多款弹珠）');
