@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // ========== 配置 ==========
 const FIELD_RADIUS = 10;      // 场地半径
@@ -42,6 +43,10 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 app.appendChild(renderer.domElement);
+
+// 环境贴图：玻璃材质(transmission)必须依赖 environment 才能正确折射
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
 
 // ========== 光照 ==========
 scene.add(new THREE.AmbientLight(0xffffff, 0.5));
@@ -107,12 +112,12 @@ function createMarbleMaterial(owner) {
     metalness: 0,
     roughness: 0.05,
     transmission: 1.0,
-    thickness: 0.8,
+    thickness: 0.4,
     ior: 1.5,
     clearcoat: 1.0,
     clearcoatRoughness: 0.1,
     attenuationColor: new THREE.Color(marbleColor(owner)),
-    attenuationDistance: 0.8,
+    attenuationDistance: 2.0,
   });
 }
 
