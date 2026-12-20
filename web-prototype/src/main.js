@@ -36,11 +36,16 @@ scene.fog = new THREE.Fog(COLORS.background, 20, 50);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
 let cameraHeight = 18;
-let cameraAngle = Math.PI / 3;
+let cameraAngle = Math.PI / 3;   // 俯仰角
+let cameraAzimuth = 0;           // 环绕角（左右转动）
 
 function updateCamera() {
   const dist = cameraHeight / Math.tan(cameraAngle);
-  camera.position.set(0, cameraHeight, dist);
+  camera.position.set(
+    Math.sin(cameraAzimuth) * dist,
+    cameraHeight,
+    Math.cos(cameraAzimuth) * dist,
+  );
   camera.lookAt(0, 0, 0);
 }
 updateCamera();
@@ -358,6 +363,22 @@ function screenToField(clientX, clientY) {
   return new THREE.Vector2(point.x, point.z);
 }
 
+// 屏幕滑动增量 → 场地平面方向（基于当前相机视角，环绕后仍正确）
+function screenDeltaToField(dx, dy) {
+  const forward = new THREE.Vector3();
+  camera.getWorldDirection(forward);
+  forward.y = 0;
+  if (forward.lengthSq() < 1e-6) forward.set(0, 0, -1);
+  forward.normalize();
+  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+  // 屏幕 dx 沿 right，屏幕向上滑（dy<0）沿 forward
+  const dir = new THREE.Vector3()
+    .addScaledVector(right, dx)
+    .addScaledVector(forward, -dy);
+  if (dir.lengthSq() < 1e-6) return new THREE.Vector2(0, -1);
+  return new THREE.Vector2(dir.x, dir.z).normalize();
+}
+
 const DEFAULT_AIM_POS = new THREE.Vector2(0, FIELD_RADIUS - 2);
 let aimPos = DEFAULT_AIM_POS.clone();  // gran 放置位置（场地坐标）
 let aimDir = new THREE.Vector2(0, -1); // 瞄准方向
@@ -463,50 +484,76 @@ zoneLeft.addEventListener('pointerup', endLeft);
 zoneLeft.addEventListener('pointercancel', endLeft);
 zoneLeft.addEventListener('pointerleave', endLeft);
 
-// 右侧滑动：滑动向量定方向，滑动距离定力度
+// 右侧圆形摇杆：偏移方向定瞄准方向，偏移距离定力度，松开即发射
 const zoneRight = document.getElementById('zone-right');
 const powerBar = document.getElementById('power-bar');
 const powerFill = document.getElementById('power-fill');
+const powerJoystick = document.getElementById('power-joystick');
+const pjStick = powerJoystick.querySelector('.pj-stick');
+const PJ_RADIUS = 55; // 摇杆最大偏移像素
 let rightActive = false;
-let rightStart = { x: 0, y: 0 };
+let rightCenter = { x: 0, y: 0 };
 
 zoneRight.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (!canPlayerAct()) return;
   rightActive = true;
-  rightStart = { x: e.clientX, y: e.clientY };
+  rightCenter = { x: e.clientX, y: e.clientY };
+  powerJoystick.style.display = 'block';
+  powerJoystick.style.left = `${e.clientX - 65}px`;
+  powerJoystick.style.top = `${e.clientY - 65}px`;
+  pjStick.style.transform = 'translate(-50%,-50%)';
   powerBar.style.display = 'block';
 });
 zoneRight.addEventListener('pointermove', (e) => {
   e.preventDefault();
   if (!rightActive) return;
-  const dx = e.clientX - rightStart.x;
-  const dy = e.clientY - rightStart.y;
+  let dx = e.clientX - rightCenter.x;
+  let dy = e.clientY - rightCenter.y;
   const dist = Math.hypot(dx, dy);
-  aimPower = Math.max(0, Math.min(1, dist / 200));
+  if (dist > PJ_RADIUS) {
+    dx = (dx / dist) * PJ_RADIUS;
+    dy = (dy / dist) * PJ_RADIUS;
+  }
+  pjStick.style.transform =
+    `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  aimPower = Math.min(1, Math.hypot(dx, dy) / PJ_RADIUS);
   powerFill.style.height = `${aimPower * 100}%`;
-  if (dist > 10) aimDir.set(dx, dy).normalize();
+  if (Math.hypot(dx, dy) > 8) aimDir.copy(screenDeltaToField(dx, dy));
 });
 function endRight() {
   if (!rightActive) return;
   rightActive = false;
+  powerJoystick.style.display = 'none';
   powerBar.style.display = 'none';
   playerShoot();
+  aimPower = 0;
+  powerFill.style.height = '0%';
 }
 zoneRight.addEventListener('pointerup', endRight);
 zoneRight.addEventListener('pointercancel', () => {
   rightActive = false;
+  powerJoystick.style.display = 'none';
   powerBar.style.display = 'none';
   aimPower = 0;
+  powerFill.style.height = '0%';
 });
 
-// 视角按钮
+// 视角按钮（四方向：上下俯仰 + 左右环绕）
 document.getElementById('view-up').addEventListener('click', () => {
   cameraAngle = Math.min(Math.PI / 2.2, cameraAngle + 0.1);
   updateCamera();
 });
 document.getElementById('view-down').addEventListener('click', () => {
   cameraAngle = Math.max(0.3, cameraAngle - 0.1);
+  updateCamera();
+});
+document.getElementById('view-left').addEventListener('click', () => {
+  cameraAzimuth += 0.15;
+  updateCamera();
+});
+document.getElementById('view-right').addEventListener('click', () => {
+  cameraAzimuth -= 0.15;
   updateCamera();
 });
 
