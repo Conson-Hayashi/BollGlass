@@ -181,9 +181,11 @@ function stepPhysics() {
     const dist = m.pos.length();
     const maxDist = FIELD_RADIUS - MARBLE_RADIUS;
     if (dist > maxDist) {
-      const normal = m.pos.clone().normalize();
-      m.pos.copy(normal.multiplyScalar(maxDist));
-      m.vel.reflect(normal).multiplyScalar(0.8);
+      const normal = m.pos.clone().normalize(); // 单位法线
+      m.pos.copy(normal).multiplyScalar(maxDist); // 位置限制到边界
+      // 速度反弹：v' = v - 2(v·n)n，再衰减（Vector2 无 reflect，手动计算）
+      const dot = m.vel.dot(normal);
+      m.vel.addScaledVector(normal, -2 * dot).multiplyScalar(0.8);
     }
   }
 
