@@ -10,19 +10,22 @@ const MAX_SHOT_SPEED = 15;    // 最大发射速度
 const DT = 1 / 60;            // 物理步长
 
 const COLORS = {
-  field: 0x2d2d44,
-  centerRing: 0xffca28,
-  centerFill: 0x3a3a5c,
-  player: 0x4fc3f7,
-  robot: 0xef5350,
-  prize: 0xffd54f,
+  background: 0xd4b98a,   // 黄土地背景
+  field: 0xb08d57,        // 黄土桌面
+  rim: 0x8b6f3e,          // 场地边缘（深土色）
+  centerRing: 0xffca28,   // 中心圆圈（金色发光）
+  centerFill: 0x9c7a4a,   // 中心奖池区填充
+  player: 0x4fc3f7,       // 玩家弹珠（蓝色玻璃）
+  robot: 0xef5350,        // 机器人弹珠（红色玻璃）
+  prize: 0xffd54f,        // 奖池弹珠（金色玻璃）
+  aimLine: 0x5d4037,      // 瞄准虚线（深 brown，在黄土地上可见）
 };
 
 // ========== Three.js 基础 ==========
 const app = document.getElementById('app');
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a1a2e);
-scene.fog = new THREE.Fog(0x1a1a2e, 20, 50);
+scene.background = new THREE.Color(COLORS.background);
+scene.fog = new THREE.Fog(COLORS.background, 20, 50);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
 let cameraHeight = 18;
@@ -59,7 +62,7 @@ scene.add(field);
 
 // 场地边缘发光环
 const rimGeo = new THREE.TorusGeometry(FIELD_RADIUS, 0.08, 16, 64);
-const rimMat = new THREE.MeshBasicMaterial({ color: 0x4fc3f7 });
+const rimMat = new THREE.MeshBasicMaterial({ color: COLORS.rim });
 const rim = new THREE.Mesh(rimGeo, rimMat);
 rim.rotation.x = Math.PI / 2;
 rim.position.y = 0.02;
@@ -96,13 +99,26 @@ function marbleColor(owner) {
   return owner === 'player' ? COLORS.player : owner === 'robot' ? COLORS.robot : COLORS.prize;
 }
 
+// 玻璃球材质：透射(transmission) + 折射(IOR) + 高光(clearcoat)
+// attenuationColor 用于区分阵营（玩家蓝 / 机器人红 / 奖池金）
+function createMarbleMaterial(owner) {
+  return new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    metalness: 0,
+    roughness: 0.05,
+    transmission: 1.0,
+    thickness: 0.8,
+    ior: 1.5,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.1,
+    attenuationColor: new THREE.Color(marbleColor(owner)),
+    attenuationDistance: 0.8,
+  });
+}
+
 function addMarble(owner, x, z) {
   const id = `m-${marbleSeq++}`;
-  const mat = new THREE.MeshStandardMaterial({
-    color: marbleColor(owner),
-    roughness: 0.2,
-    metalness: 0.3,
-  });
+  const mat = createMarbleMaterial(owner);
   const mesh = new THREE.Mesh(marbleGeo, mat);
   mesh.position.set(x, MARBLE_RADIUS, z);
   mesh.castShadow = true;
@@ -117,7 +133,7 @@ function addMarble(owner, x, z) {
   // 初始在圆圈内自动成为奖池
   if (Math.hypot(x, z) <= CENTER_RADIUS) {
     marbles.get(id).owner = 'prize';
-    mesh.material.color.setHex(COLORS.prize);
+    mesh.material.attenuationColor.setHex(COLORS.prize);
   }
   return id;
 }
@@ -225,7 +241,7 @@ function judgeRules() {
       centerSet.add(id);
       if (m.owner !== 'prize') {
         m.owner = 'prize';
-        marbleMeshes.get(id).material.color.setHex(COLORS.prize);
+        marbleMeshes.get(id).material.attenuationColor.setHex(COLORS.prize);
       }
     }
   }
@@ -259,12 +275,17 @@ const control = {
 // 发射点（玩家位置，场地边缘下方）
 const SHOOT_POS = new THREE.Vector2(0, FIELD_RADIUS - 1.5);
 
-// 辅助瞄准线
+// 辅助瞄准线（虚线）
 const aimLineGeo = new THREE.BufferGeometry().setFromPoints([
   new THREE.Vector3(0, 0.1, 0),
   new THREE.Vector3(0, 0.1, 1),
 ]);
-const aimLineMat = new THREE.LineBasicMaterial({ color: 0x4fc3f7, linewidth: 2 });
+const aimLineMat = new THREE.LineDashedMaterial({
+  color: COLORS.aimLine,
+  dashSize: 0.4,
+  gapSize: 0.25,
+  linewidth: 2,
+});
 const aimLine = new THREE.Line(aimLineGeo, aimLineMat);
 scene.add(aimLine);
 
@@ -278,6 +299,7 @@ function updateAimLine() {
     SHOOT_POS.y + dir.y * length,
   );
   aimLine.geometry.setFromPoints([start, end]);
+  aimLine.computeLineDistances(); // 虚线必须重新计算距离
   aimLine.visible = control.joystickActive || control.powerActive;
 }
 
