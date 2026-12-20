@@ -22,6 +22,13 @@ const COLORS = {
   aimLine: 0x5d4037,      // 瞄准虚线（深 brown，在黄土地上可见）
 };
 
+// 猫眼弹珠内部漩涡配色（参考真实玻璃弹珠：透明外壳 + 内部彩色玻璃丝）
+const VANE_PALETTES = {
+  player: [0x4fc3f7, 0x81d4fa, 0xffffff], // 玩家：蓝白
+  robot: [0xef5350, 0xff8a65, 0xffd54f],  // 机器人：红橙金
+  prize: [0xffd54f, 0x69f0ae, 0xffffff],  // 奖池：金绿白（经典猫眼）
+};
+
 // ========== Three.js 基础 ==========
 const app = document.getElementById('app');
 const scene = new THREE.Scene();
@@ -95,40 +102,61 @@ centerRing.position.y = 0.06;
 scene.add(centerRing);
 
 // ========== 弹珠 ==========
-const marbleGeo = new THREE.SphereGeometry(MARBLE_RADIUS, 24, 24);
-const marbleMeshes = new Map(); // id -> mesh
-const marbles = new Map();     // id -> { owner, pos: THREE.Vector2, vel: THREE.Vector2, isStatic }
+// 猫眼玻璃弹珠：透明玻璃外壳 + 内部彩色漩涡（vane）
+// 参考真实玻璃弹珠：crystal-clear 玻璃球体，内部彩色玻璃丝旋转拉伸成猫眼纹
+const marbleGeo = new THREE.SphereGeometry(MARBLE_RADIUS, 32, 32);
+const vaneGeo = new THREE.TorusGeometry(MARBLE_RADIUS * 0.5, MARBLE_RADIUS * 0.14, 10, 28);
+const marbleMeshes = new Map(); // id -> THREE.Group
+const marbleVanes = new Map();  // id -> vane materials数组
+const marbles = new Map();      // id -> { owner, pos: THREE.Vector2, vel: THREE.Vector2, isStatic }
 let marbleSeq = 0;
 
-function marbleColor(owner) {
-  return owner === 'player' ? COLORS.player : owner === 'robot' ? COLORS.robot : COLORS.prize;
-}
+function createMarbleGroup(owner) {
+  const group = new THREE.Group();
 
-// 玻璃球材质：透射(transmission) + 折射(IOR) + 高光(clearcoat)
-// attenuationColor 用于区分阵营（玩家蓝 / 机器人红 / 奖池金）
-function createMarbleMaterial(owner) {
-  return new THREE.MeshPhysicalMaterial({
+  // 外壳：无色透明玻璃（transmission 折射 + clearcoat 高光）
+  const shellMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     metalness: 0,
     roughness: 0.05,
     transmission: 1.0,
-    thickness: 0.4,
+    thickness: 0.5,
     ior: 1.5,
     clearcoat: 1.0,
     clearcoatRoughness: 0.1,
-    attenuationColor: new THREE.Color(marbleColor(owner)),
-    attenuationDistance: 2.0,
   });
+  const shell = new THREE.Mesh(marbleGeo, shellMat);
+  shell.castShadow = true;
+  group.add(shell);
+
+  // 内部猫眼漩涡：3 个交错的彩色扭曲环
+  const palette = VANE_PALETTES[owner] || VANE_PALETTES.prize;
+  const vaneMats = [];
+  for (let i = 0; i < 3; i++) {
+    const mat = new THREE.MeshStandardMaterial({ color: palette[i], roughness: 0.25, metalness: 0.1 });
+    const vane = new THREE.Mesh(vaneGeo, mat);
+    vane.rotation.set(Math.PI / 2 * (i % 2), (i * Math.PI) / 3, (i * Math.PI) / 4);
+    group.add(vane);
+    vaneMats.push(mat);
+  }
+
+  return { group, vaneMats };
+}
+
+function setMarbleOwnerVisual(id, owner) {
+  const mats = marbleVanes.get(id);
+  if (!mats) return;
+  const palette = VANE_PALETTES[owner] || VANE_PALETTES.prize;
+  mats.forEach((mat, i) => mat.color.setHex(palette[i]));
 }
 
 function addMarble(owner, x, z) {
   const id = `m-${marbleSeq++}`;
-  const mat = createMarbleMaterial(owner);
-  const mesh = new THREE.Mesh(marbleGeo, mat);
-  mesh.position.set(x, MARBLE_RADIUS, z);
-  mesh.castShadow = true;
-  scene.add(mesh);
-  marbleMeshes.set(id, mesh);
+  const { group, vaneMats } = createMarbleGroup(owner);
+  group.position.set(x, MARBLE_RADIUS, z);
+  scene.add(group);
+  marbleMeshes.set(id, group);
+  marbleVanes.set(id, vaneMats);
   marbles.set(id, {
     owner,
     pos: new THREE.Vector2(x, z),
@@ -138,18 +166,21 @@ function addMarble(owner, x, z) {
   // 初始在圆圈内自动成为奖池
   if (Math.hypot(x, z) <= CENTER_RADIUS) {
     marbles.get(id).owner = 'prize';
-    mesh.material.attenuationColor.setHex(COLORS.prize);
+    setMarbleOwnerVisual(id, 'prize');
   }
   return id;
 }
 
 function removeMarble(id) {
-  const mesh = marbleMeshes.get(id);
-  if (mesh) {
-    scene.remove(mesh);
-    mesh.material.dispose();
+  const group = marbleMeshes.get(id);
+  if (group) {
+    scene.remove(group);
+    group.traverse((obj) => {
+      if (obj.material) obj.material.dispose();
+    });
     marbleMeshes.delete(id);
   }
+  marbleVanes.delete(id);
   marbles.delete(id);
 }
 
@@ -222,33 +253,52 @@ let robotScore = 0;
 const centerSet = new Set(); // 在圆圈内的弹珠 id
 
 function judgeRules() {
+  // 先收集击打事件，遍历结束统一应用，避免边遍历边修改 marbles
+  const hits = [];
   for (const [id, m] of marbles) {
     if (m.isStatic) continue;
-    const inCircle = m.pos.length() <= CENTER_RADIUS;
-
-    // 先判定撞击得分
-    if (m.owner !== 'prize') {
-      for (const [otherId, other] of marbles) {
-        if (otherId === id) continue;
-        if (!centerSet.has(otherId)) continue;
-        const dist = m.pos.distanceTo(other.pos);
-        if (dist <= MARBLE_RADIUS * 2) {
-          if (m.owner === 'player') playerScore++;
-          else if (m.owner === 'robot') robotScore++;
-          removeMarble(otherId);
-          centerSet.delete(otherId);
-          updateHUD();
-          break;
-        }
+    if (m.owner === 'prize') continue;
+    for (const [otherId, other] of marbles) {
+      if (otherId === id) continue;
+      if (!centerSet.has(otherId)) continue;
+      if (m.pos.distanceTo(other.pos) <= MARBLE_RADIUS * 2) {
+        hits.push({ shooter: m, targetId: otherId, target: other });
+        break; // 每颗弹珠本帧只处理一次撞击
       }
     }
+  }
 
-    // 后判定进入圆圈
-    if (marbles.has(id) && !centerSet.has(id) && inCircle) {
+  // 被本帧击打的弹珠跳过「进入圆圈」判定，避免立即被收回奖池导致连锁得分
+  const justHitIds = new Set();
+
+  // 应用击打：被撞弹珠被击飞、脱离奖池、归击打者——不直接删除
+  for (const { shooter, targetId, target } of hits) {
+    if (!marbles.has(targetId)) continue;
+    if (shooter.owner === 'player') playerScore++;
+    else if (shooter.owner === 'robot') robotScore++;
+
+    // 沿 shooter->target 方向给予冲量，击飞出圆圈
+    const dir = target.pos.clone().sub(shooter.pos);
+    if (dir.lengthSq() < 1e-6) dir.set(0, 1);
+    target.vel.copy(dir.normalize().multiplyScalar(6));
+    target.isStatic = false;
+
+    // 脱离奖池并归击打者（获得奖品）
+    centerSet.delete(targetId);
+    target.owner = shooter.owner;
+    setMarbleOwnerVisual(targetId, shooter.owner);
+    justHitIds.add(targetId);
+    updateHUD();
+  }
+
+  // 后判定进入圆圈：成为奖池一部分（变中立）
+  for (const [id, m] of marbles) {
+    if (m.isStatic || centerSet.has(id) || justHitIds.has(id)) continue;
+    if (m.pos.length() <= CENTER_RADIUS) {
       centerSet.add(id);
       if (m.owner !== 'prize') {
         m.owner = 'prize';
-        marbleMeshes.get(id).material.attenuationColor.setHex(COLORS.prize);
+        setMarbleOwnerVisual(id, 'prize');
       }
     }
   }
