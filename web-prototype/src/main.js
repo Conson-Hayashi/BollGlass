@@ -299,6 +299,7 @@ const joystick = document.getElementById('joystick');
 const stick = joystick.querySelector('.stick');
 
 zoneLeft.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
   control.joystickActive = true;
   control.joystickCenter = { x: e.clientX, y: e.clientY };
   joystick.style.display = 'block';
@@ -308,6 +309,7 @@ zoneLeft.addEventListener('pointerdown', (e) => {
 });
 
 zoneLeft.addEventListener('pointermove', (e) => {
+  e.preventDefault();
   if (!control.joystickActive) return;
   const dx = e.clientX - control.joystickCenter.x;
   const dy = e.clientY - control.joystickCenter.y;
@@ -335,12 +337,14 @@ const powerBar = document.getElementById('power-bar');
 const powerFill = document.getElementById('power-fill');
 
 zoneRight.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
   control.powerActive = true;
   control.powerStartY = e.clientY;
   powerBar.style.display = 'block';
 });
 
 zoneRight.addEventListener('pointermove', (e) => {
+  e.preventDefault();
   if (!control.powerActive) return;
   const dy = control.powerStartY - e.clientY; // 向上滑为正
   control.power = Math.max(0, Math.min(1, dy / 200));
