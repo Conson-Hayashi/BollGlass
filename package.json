@@ -1,0 +1,12 @@
+{
+  "name": "bollglass",
+  "version": "0.1.0",
+  "description": "BollGlass — 微信 3D 小游戏规则原型",
+  "scripts": {
+    "test": "ts-node game-core/Rules.test.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "ts-node": "^10.0.0"
+  }
+}
